@@ -197,6 +197,7 @@ TICKER_ALIASES = {
     "NUVAMAWEAL": "NUVAMA",
     "SBICARDS": "SBICARD",
     "SBICARDSANDPAY": "SBICARD",
+    "VANGUARDSP": "VOO",   # "Vanguard S&P 500 ETF", cut short
     "YATHARTHHO": "YATHARTH",
 }
 
