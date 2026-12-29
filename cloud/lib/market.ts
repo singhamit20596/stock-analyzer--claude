@@ -115,6 +115,55 @@ export async function getJson(url: string, headers: Record<string, string>, time
   }
 }
 
+// ── Nasdaq, with CNBC as the backup ─────────────────────────────────────────
+// Nasdaq's API sometimes stops answering automated requests altogether (seen
+// December 2026, from everywhere). After a timeout it is skipped for a while,
+// and price history comes from CNBC's chart feed instead: the same daily bars,
+// two years of them. Mirrors backend/services/us_fallback.py.
+const NASDAQ_SKIP_MS = 600_000;
+let nasdaqDownUntil = 0;
+
+export async function nasdaqJson(url: string, timeout: number): Promise<any | null> {
+  if (Date.now() < nasdaqDownUntil) return null;
+  try {
+    const response = await fetch(url, { headers: NASDAQ_HEADERS, redirect: "follow", signal: AbortSignal.timeout(timeout) });
+    if (response.status !== 200) return null;
+    return await response.json();
+  } catch (error) {
+    if ((error as Error).name === "TimeoutError" || error instanceof TypeError) nasdaqDownUntil = Date.now() + NASDAQ_SKIP_MS;
+    return null;
+  }
+}
+
+const CNBC_SYMBOLS: Record<string, string> = { COMP: ".IXIC" };
+
+function cnbcCandles(symbol: string): Promise<Candle[]> {
+  const cnbc = CNBC_SYMBOLS[symbol.toUpperCase()] ?? symbol.toUpperCase();
+  return cached(`candles/cnbc/${cnbc}`, CANDLE_TTL, (c: Candle[]) => c.length === 0, async () => {
+    const data = await getJson(`https://ts-api.cnbc.com/harmony/app/charts/1Y.json?symbol=${encodeURIComponent(cnbc)}`,
+      { "User-Agent": BROWSER_HEADERS["User-Agent"] }, SERIES_TIMEOUT);
+    const out: Candle[] = [];
+    for (const bar of data?.barData?.priceBars ?? []) {
+      const stamp = String(bar.tradeTime ?? "");
+      const close = Number(bar.close) || 0;
+      if (stamp.length < 8 || close <= 0) continue;
+      out.push({
+        time: `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`,
+        open: Number(bar.open) || close, high: Number(bar.high) || close, low: Number(bar.low) || close,
+        close, volume: Number(bar.volume) || 0,
+      });
+    }
+    return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  });
+}
+
+async function cnbcCloses(symbol: string, days: number): Promise<Series> {
+  const start = addDays(laptopToday(), -days);
+  const series: Series = {};
+  for (const c of await cnbcCandles(symbol)) if (c.time >= start) series[c.time] = c.close;
+  return series;
+}
+
 const emptySeries = (s: Series) => Object.keys(s).length === 0;
 const growwUrl = (symbol: string, days: number) => {
   const now = Date.now();
@@ -144,7 +193,7 @@ export const liveMarket: Market = {
   nasdaqDaily(symbol, days, assetClass = "") {
     return cached(`series/nasdaq/${symbol}:${assetClass}/${days}`, SERIES_TTL, emptySeries, async () => {
       for (const cls of assetClass ? [assetClass] : ["stocks", "etf"]) {
-        const data = await getJson(nasdaqUrl(symbol, cls, days), NASDAQ_HEADERS, SERIES_TIMEOUT);
+        const data = await nasdaqJson(nasdaqUrl(symbol, cls, days), SERIES_TIMEOUT);
         if (!data) continue;
         const series: Series = {};
         for (const row of data?.data?.tradesTable?.rows ?? []) {
@@ -157,7 +206,7 @@ export const liveMarket: Market = {
         }
         if (!emptySeries(series)) return series;
       }
-      return {};
+      return cnbcCloses(symbol, days);
     });
   },
 
@@ -194,7 +243,7 @@ export const liveMarket: Market = {
         return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
       }
       for (const cls of assetClass ? [assetClass] : ["stocks", "etf"]) {
-        const data = await getJson(nasdaqUrl(resolved, cls, MAX_RANGE_DAYS), NASDAQ_HEADERS, CANDLE_TIMEOUT);
+        const data = await nasdaqJson(nasdaqUrl(resolved, cls, MAX_RANGE_DAYS), CANDLE_TIMEOUT);
         if (!data) continue;
         const out: Candle[] = [];
         for (const row of data?.data?.tradesTable?.rows ?? []) {
@@ -209,7 +258,7 @@ export const liveMarket: Market = {
         }
         if (out.length) return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
       }
-      return [];
+      return cnbcCandles(resolved);
     });
   },
 };

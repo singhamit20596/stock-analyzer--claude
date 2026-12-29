@@ -1,7 +1,6 @@
 // The website's API; netlify/functions/api.mts is the entry point. Read-only:
 // the laptop is the only place anything is written, so every write is refused
 // here regardless of what the UI shows.
-import { relay, RELAY_PATH } from "./relay.ts";
 import { getStore } from "@netlify/blobs";
 import type { Snapshot } from "./snapshot.ts";
 import { authenticate, issueToken, publicUser, resolveToken, users } from "./auth.ts";
@@ -52,8 +51,6 @@ export async function handle(req: Request, { snapshot, error }: { snapshot: Snap
     if (error) return json({ data: "unreadable", reason: error });
     return json(snapshot ? { data: "loaded", published_at: snapshot.published_at } : { data: "nothing published yet" });
   }
-
-  if (path === RELAY_PATH) return relay(req, key);
 
   if (!snapshot) {
     return detail(error ? "The website can't read its data right now." : "Nothing has been published from the laptop yet.", 503);

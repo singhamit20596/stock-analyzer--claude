@@ -3,7 +3,7 @@
 import constants from "../generated/constants.json";
 import { iso, round } from "./py.ts";
 import {
-  BROWSER_HEADERS, CANDLE_RANGES, DEFAULT_CANDLE_RANGE, NASDAQ_HEADERS, addDays, cached, getJson, num, utcToday,
+  BROWSER_HEADERS, CANDLE_RANGES, DEFAULT_CANDLE_RANGE, addDays, cached, getJson, nasdaqJson, num, utcToday,
   type Candle, type Market,
 } from "./market.ts";
 import { pairKey, resolveQuoteSymbol } from "./quotes.ts";
@@ -104,7 +104,7 @@ export const liveSources: StockSources = {
 
   nasdaqSummary(symbol, assetClass) {
     return cached(`fundamentals/nasdaq-summary/${symbol}/${assetClass}`, FUNDAMENTAL_TTL, isEmpty, async () => {
-      const data = await getJson(`https://api.nasdaq.com/api/quote/${symbol}/summary?assetclass=${assetClass}`, NASDAQ_HEADERS, TIMEOUT);
+      const data = await nasdaqJson(`https://api.nasdaq.com/api/quote/${symbol}/summary?assetclass=${assetClass}`, TIMEOUT);
       if (!data) return {};
       const summary = data?.data?.summaryData ?? {};
       return Object.fromEntries(Object.entries<any>(summary).map(([k, v]) =>
@@ -114,7 +114,7 @@ export const liveSources: StockSources = {
 
   nasdaqInfo(symbol, assetClass) {
     return cached(`fundamentals/nasdaq-info/${symbol}/${assetClass}`, FUNDAMENTAL_TTL, isEmpty, async () => {
-      const data = await getJson(`https://api.nasdaq.com/api/quote/${symbol}/info?assetclass=${assetClass}`, NASDAQ_HEADERS, TIMEOUT);
+      const data = await nasdaqJson(`https://api.nasdaq.com/api/quote/${symbol}/info?assetclass=${assetClass}`, TIMEOUT);
       if (!data) return {};
       const d = data.data ?? {};
       return { name: cleanCompanyName(d.companyName), exchange: d.exchange ?? null };
@@ -123,7 +123,7 @@ export const liveSources: StockSources = {
 
   nasdaqFinancials(symbol, frequency) {
     return cached(`fundamentals/nasdaq-fin/${symbol}/${frequency}`, FUNDAMENTAL_TTL, isEmpty, async () => {
-      const data = await getJson(`https://api.nasdaq.com/api/company/${symbol}/financials?frequency=${frequency}`, NASDAQ_HEADERS, TIMEOUT);
+      const data = await nasdaqJson(`https://api.nasdaq.com/api/company/${symbol}/financials?frequency=${frequency}`, TIMEOUT);
       return data?.data ?? {};
     });
   },
