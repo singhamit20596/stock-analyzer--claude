@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from services import us_fallback
 from services.symbols import is_etf, resolve_quote_symbol
 
 BROWSER_HEADERS = {
@@ -163,7 +164,8 @@ def _nasdaq_ohlcv(symbol: str, asset_class: str = "") -> List[Dict[str, Any]]:
 
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=MAX_RANGE_DAYS)
-    for cls in ([asset_class] if asset_class else ["stocks", "etf"]):
+    classes = [] if us_fallback.nasdaq_down() else ([asset_class] if asset_class else ["stocks", "etf"])
+    for cls in classes:
         url = (f"https://api.nasdaq.com/api/quote/{symbol}/historical"
                f"?assetclass={cls}&fromdate={start}&todate={today}&limit=9999")
         try:
@@ -192,9 +194,13 @@ def _nasdaq_ohlcv(symbol: str, asset_class: str = "") -> List[Dict[str, Any]]:
             if candles:
                 candles.sort(key=lambda c: c["time"])
                 return _store(key, candles)
+        except (httpx.TimeoutException, httpx.ConnectError):
+            us_fallback.mark_nasdaq_down()
+            break
         except Exception:
             continue
-    return []
+    candles = us_fallback.daily_ohlcv(symbol)
+    return _store(key, candles) if candles else []
 
 
 def fetch_candles(symbol: str, country: str) -> List[Dict[str, Any]]:
@@ -488,6 +494,8 @@ def _nasdaq_summary(symbol: str, asset_class: str) -> Dict[str, Any]:
     hit = _cached(key, FUNDAMENTAL_TTL)
     if hit is not None:
         return hit
+    if us_fallback.nasdaq_down():
+        return {}
     try:
         response = httpx.get(
             f"https://api.nasdaq.com/api/quote/{symbol}/summary?assetclass={asset_class}",
@@ -508,6 +516,8 @@ def _nasdaq_info(symbol: str, asset_class: str) -> Dict[str, Any]:
     hit = _cached(key, FUNDAMENTAL_TTL)
     if hit is not None:
         return hit
+    if us_fallback.nasdaq_down():
+        return {}
     try:
         response = httpx.get(
             f"https://api.nasdaq.com/api/quote/{symbol}/info?assetclass={asset_class}",
@@ -542,6 +552,8 @@ def _nasdaq_financials(symbol: str, frequency: int) -> Dict[str, Any]:
     hit = _cached(key, FUNDAMENTAL_TTL)
     if hit is not None:
         return hit
+    if us_fallback.nasdaq_down():
+        return {}
     try:
         response = httpx.get(
             f"https://api.nasdaq.com/api/company/{symbol}/financials?frequency={frequency}",

@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Tuple
 
 import httpx
 
+from services import us_fallback
 from services.symbols import resolve_quote_symbol
 
 BROWSER_HEADERS = {
@@ -95,6 +96,8 @@ def _nasdaq_daily(symbol: str, days: int, asset_class: str = "") -> Dict[str, fl
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days)
     classes = [asset_class] if asset_class else ["stocks", "etf"]
+    if us_fallback.nasdaq_down():
+        classes = []
 
     for cls in classes:
         url = (f"https://api.nasdaq.com/api/quote/{symbol}/historical"
@@ -122,9 +125,13 @@ def _nasdaq_daily(symbol: str, days: int, asset_class: str = "") -> Dict[str, fl
                     series[day] = close
             if series:
                 return _store(key, series)
+        except (httpx.TimeoutException, httpx.ConnectError):
+            us_fallback.mark_nasdaq_down()
+            break
         except Exception:
             continue
-    return {}
+    series = us_fallback.daily_closes(symbol, days)
+    return _store(key, series) if series else {}
 
 
 def _fx_daily(days: int) -> Dict[str, float]:
