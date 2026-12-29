@@ -8,6 +8,7 @@ export default function LoginView({ onSignedIn }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
   // Nobody has registered yet, so this browser is about to create the admin.
   const [firstRun, setFirstRun] = useState(false);
 
@@ -112,6 +113,23 @@ export default function LoginView({ onSignedIn }) {
             {busy && <Loader2 className="w-4 h-4 animate-spin" />}
             {registering ? 'Create account' : 'Sign in'}
           </button>
+
+          {!registering && (
+            <button
+              type="button"
+              onClick={() => setShowForgot((v) => !v)}
+              className="w-full text-[11px] text-slate-500 hover:text-slate-300 transition-colors"
+            >
+              Forgot password?
+            </button>
+          )}
+          {!registering && showForgot && (
+            <p className="text-[11px] text-slate-400 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              On the laptop, open the <strong className="text-slate-200">Stocks Analyzer</strong> folder
+              and double-click <strong className="text-slate-200">reset-password.command</strong>.
+              It asks for your username and a new password, then updates this site too.
+            </p>
+          )}
 
           {!firstRun && (
             <button
